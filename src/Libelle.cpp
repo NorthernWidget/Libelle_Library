@@ -341,46 +341,154 @@ float Libelle::getPitchStd()       { return _pitchReadings.std(); }
 float Libelle::getPitchSterr()     { return _pitchReadings.sterr(); }
 float Libelle::getPitchMedian()    { return _pitchReadings.median(); }
 
-String Libelle::column(const char* name, const char* unit, bool stats)
+size_t Libelle::printColumn(Print& out, const char* name, const char* unit, bool stats)
 {
   // "R_u [deg]," for the UP unit, "R_d [deg]," for DOWN; with stats the std
   // and sterr columns follow: "R_u std [deg],R_u sterr [deg],".
-  String Name = String(name) + (_orientation == DOWN ? "_d" : "_u");
-  String Header = Name + unit + ",";
-  if(stats) Header += Name + " std" + unit + "," + Name + " sterr" + unit + ",";
-  return Header;
+  const char* side = (_orientation == DOWN ? "_d" : "_u");
+  size_t n = 0;
+  n += out.print(name);
+  n += out.print(side);
+  n += out.print(unit);
+  n += out.print(',');
+  if(stats) {
+    n += out.print(name);
+    n += out.print(side);
+    n += out.print(" std");
+    n += out.print(unit);
+    n += out.print(',');
+    n += out.print(name);
+    n += out.print(side);
+    n += out.print(" sterr");
+    n += out.print(unit);
+    n += out.print(',');
+  }
+  return n;
+}
+
+// The summary interface: the columns a logger writes, streamed. getHeader() and
+// getString() are the same column set collected into a String, which keeps one
+// definition of it. See LIBRARY-DESIGN.md section 14.
+size_t Libelle::printDataHeader(Print& out)
+{
+  bool st = _tiltCfg.columns();
+  bool su = _uvCfg.columns();
+  bool sl = _lightCfg.columns();
+  bool si = _irCfg.columns();
+  size_t n = 0;
+  n += printColumn(out, "R", " [deg]", st);
+  n += printColumn(out, "P", " [deg]", st);
+  n += printColumn(out, "UVA", "", su);
+  n += printColumn(out, "UVB", "", su);
+  n += printColumn(out, "White", "", sl);
+  n += printColumn(out, "Vis", " [lx]", sl);
+  n += printColumn(out, "IR_S", "", si);
+  n += printColumn(out, "IR_M", "", si);
+  n += printColumn(out, "PyroT", " [C]", si);
+  return n;
+}
+
+size_t Libelle::printDataRow(Print& out)
+{
+  // The values the last updateMeasurements() left, in printDataHeader()'s
+  // order. This takes no reading: the caller has already acquired, and a row
+  // written to two sinks must not acquire twice. The columns are written out
+  // rather than passed through one helper, because their types differ: the UV
+  // and white counts are long, and only their statistics are float.
+  bool st = _tiltCfg.columns();
+  bool su = _uvCfg.columns();
+  bool sl = _lightCfg.columns();
+  bool si = _irCfg.columns();
+  size_t n = 0;
+  n += out.print(getRoll());
+  n += out.print(',');
+  if(st) {
+    n += out.print(getRollStd());
+    n += out.print(',');
+    n += out.print(getRollSterr());
+    n += out.print(',');
+  }
+  n += out.print(getPitch());
+  n += out.print(',');
+  if(st) {
+    n += out.print(getPitchStd());
+    n += out.print(',');
+    n += out.print(getPitchSterr());
+    n += out.print(',');
+  }
+  n += out.print(getUVA());
+  n += out.print(',');
+  if(su) {
+    n += out.print(getUVAStd());
+    n += out.print(',');
+    n += out.print(getUVASterr());
+    n += out.print(',');
+  }
+  n += out.print(getUVB());
+  n += out.print(',');
+  if(su) {
+    n += out.print(getUVBStd());
+    n += out.print(',');
+    n += out.print(getUVBSterr());
+    n += out.print(',');
+  }
+  n += out.print(getWhite());
+  n += out.print(',');
+  if(sl) {
+    n += out.print(getWhiteStd());
+    n += out.print(',');
+    n += out.print(getWhiteSterr());
+    n += out.print(',');
+  }
+  n += out.print(getLux());
+  n += out.print(',');
+  if(sl) {
+    n += out.print(getLuxStd());
+    n += out.print(',');
+    n += out.print(getLuxSterr());
+    n += out.print(',');
+  }
+  n += out.print(getIR_Short());
+  n += out.print(',');
+  if(si) {
+    n += out.print(getIR_ShortStd());
+    n += out.print(',');
+    n += out.print(getIR_ShortSterr());
+    n += out.print(',');
+  }
+  n += out.print(getIR_Mid());
+  n += out.print(',');
+  if(si) {
+    n += out.print(getIR_MidStd());
+    n += out.print(',');
+    n += out.print(getIR_MidSterr());
+    n += out.print(',');
+  }
+  n += out.print(getTemp());
+  n += out.print(',');
+  if(si) {
+    n += out.print(getTempStd());
+    n += out.print(',');
+    n += out.print(getTempSterr());
+    n += out.print(',');
+  }
+  return n;
 }
 
 String Libelle::getHeader()
 {
-  bool st = _tiltCfg.columns(), su = _uvCfg.columns(), sl = _lightCfg.columns(), si = _irCfg.columns();
-  return column("R", " [deg]", st) + column("P", " [deg]", st) + column("UVA", "", su) + column("UVB", "", su)
-       + column("White", "", sl) + column("Vis", " [lx]", sl)
-       + column("IR_S", "", si) + column("IR_M", "", si) + column("PyroT", " [C]", si);
+  String h;
+  NW_StringPrint p(h);
+  printDataHeader(p);
+  return h;
 }
 
 String Libelle::getString()
 {
   updateMeasurements(ALL);
-  bool st = _tiltCfg.columns(), su = _uvCfg.columns(), sl = _lightCfg.columns(), si = _irCfg.columns();
-  String s = String(getRoll()) + ",";
-  if(st) s += String(getRollStd()) + "," + String(getRollSterr()) + ",";
-  s += String(getPitch()) + ",";
-  if(st) s += String(getPitchStd()) + "," + String(getPitchSterr()) + ",";
-  s += String(getUVA()) + ",";
-  if(su) s += String(getUVAStd()) + "," + String(getUVASterr()) + ",";
-  s += String(getUVB()) + ",";
-  if(su) s += String(getUVBStd()) + "," + String(getUVBSterr()) + ",";
-  s += String(getWhite()) + ",";
-  if(sl) s += String(getWhiteStd()) + "," + String(getWhiteSterr()) + ",";
-  s += String(getLux()) + ",";
-  if(sl) s += String(getLuxStd()) + "," + String(getLuxSterr()) + ",";
-  s += String(getIR_Short()) + ",";
-  if(si) s += String(getIR_ShortStd()) + "," + String(getIR_ShortSterr()) + ",";
-  s += String(getIR_Mid()) + ",";
-  if(si) s += String(getIR_MidStd()) + "," + String(getIR_MidSterr()) + ",";
-  s += String(getTemp()) + ",";
-  if(si) s += String(getTempStd()) + "," + String(getTempSterr()) + ",";
+  String s;
+  NW_StringPrint p(s);
+  printDataRow(p);
   return s;
 }
 
@@ -400,11 +508,26 @@ void Libelle::endReadings()
 
 size_t Libelle::printHeader(Print& out)
 {
+  // Streamed through printColumn() rather than composed: these built a String
+  // per column only to print it.
   size_t n = 0;
-  if(_component & ADXL343)  n += out.print(column("R", " [deg]", false) + column("P", " [deg]", false));
-  if(_component & VEML6075) n += out.print(column("UVA", "", false) + column("UVB", "", false));
-  if(_component & VEML6030) n += out.print(column("White", "", false) + column("Vis", " [lx]", false));
-  if(_component & ADS1115)  n += out.print(column("IR_S", "", false) + column("IR_M", "", false) + column("PyroT", " [C]", false));
+  if(_component & ADXL343) {
+    n += printColumn(out, "R", " [deg]", false);
+    n += printColumn(out, "P", " [deg]", false);
+  }
+  if(_component & VEML6075) {
+    n += printColumn(out, "UVA", "", false);
+    n += printColumn(out, "UVB", "", false);
+  }
+  if(_component & VEML6030) {
+    n += printColumn(out, "White", "", false);
+    n += printColumn(out, "Vis", " [lx]", false);
+  }
+  if(_component & ADS1115) {
+    n += printColumn(out, "IR_S", "", false);
+    n += printColumn(out, "IR_M", "", false);
+    n += printColumn(out, "PyroT", " [C]", false);
+  }
   return n;
 }
 
