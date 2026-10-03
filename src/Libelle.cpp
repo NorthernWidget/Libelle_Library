@@ -635,9 +635,14 @@ bool Libelle::WriteByte(uint8_t Adr, uint8_t Pos, uint8_t Val)
 // The logger's three calls on a watched sensor: come back on the bus, take the
 // readings, and give up a word when something happened. See LIBRARY-DESIGN.md
 // section 14 step 4.
-bool Libelle::wake()
+uint8_t Libelle::defaultAddress() const
 {
-  return begin(_dev.address());
+  return _orientation == DOWN ? DEFAULT_ADDRESS_DOWN : DEFAULT_ADDRESS_UP;
+}
+
+bool Libelle::wake(uint8_t address)
+{
+  return begin(address);
 }
 
 bool Libelle::acquire()
