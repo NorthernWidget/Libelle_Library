@@ -631,3 +631,21 @@ bool Libelle::WriteByte(uint8_t Adr, uint8_t Pos, uint8_t Val)
   Wire.write(Val);
   return Wire.endTransmission() == 0;
 }
+
+// The logger's three calls on a watched sensor: come back on the bus, take the
+// readings, and give up a word when something happened. See LIBRARY-DESIGN.md
+// section 14 step 4.
+bool Libelle::wake()
+{
+  return begin(_dev.address());
+}
+
+bool Libelle::acquire()
+{
+  return updateMeasurements(ALL);
+}
+
+size_t Libelle::printNote(Print& out, bool beginFailed)
+{
+  return out.print(beginFailed ? beginFailure() : reportNote());
+}
