@@ -46,11 +46,17 @@ void setup() {
     Serial.begin(38400);
     pyroUp.begin();
     pyroDown.begin();
-    Serial.println(pyroUp.getHeader() + pyroDown.getHeader());
+    pyroUp.printDataHeader(Serial);     // straight to the port: no row is built in RAM
+    pyroDown.printDataHeader(Serial);
+    Serial.println();
 }
 
 void loop() {
-    Serial.println(pyroUp.getString() + pyroDown.getString());
+    pyroUp.acquire();                   // take the readings
+    pyroDown.acquire();
+    pyroUp.printDataRow(Serial);        // print what they left
+    pyroDown.printDataRow(Serial);
+    Serial.println();
     delay(1000);
 }
 ```
@@ -59,9 +65,10 @@ void loop() {
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `begin(address = 0)` | `bool` | Initialize sensor and I2C bus; returns true on success, false if the bridge is not a Schema 1 Libelle at firmware patch `LIBELLE_FW_MIN_PATCH` or later, or the accelerometer is unreachable (`beginFailure()` says which); includes 2 ms settling time for accelerometer startup; 0 selects the address by orientation |
-| `getHeader()` | `String` | Comma-separated column names with units |
-| `getString()` | `String` | Takes a reading of everything (`updateMeasurements()`) and returns the comma-separated measurement values; `-9999` where a reading failed |
+| `begin(address = 0)` | `bool` | Initialize sensor and I2C bus; returns true on success, false if the bridge is not a Schema 1 Libelle at firmware patch `LIBELLE_FW_MIN_PATCH` or later, or the accelerometer is unreachable (`printNote(out, true)` says which); includes 2 ms settling time for accelerometer startup; 0 selects the address by orientation |
+| `printDataHeader(out)` | `size_t` | Prints the comma-separated column names with units into any `Print` |
+| `printDataRow(out)` | `size_t` | Prints the measurement values in that order, as the last `acquire()` left them; `-9999` where a reading failed |
+| `acquire()` | `bool` | Takes a reading of everything (`updateMeasurements()`), for `printDataRow()` to print |
 | `getUVA()` | `long` | UV-A compensated counts |
 | `getUVB()` | `long` | UV-B compensated counts |
 | `getALS()` | `long` | Raw ambient light sensor counts |
@@ -77,9 +84,9 @@ The value getters return the stored reading: the mean over the readings of the l
 
 ### Readings, statistics, and faults
 
-One `updateMeasurements()` can take several readings of each chip. `setUVReadings(n)` sets how many the VEML6075 takes. `setLightReadings(n)`, `setIRReadings(n)` and `setTiltReadings(n)` do the same for the VEML6030, the ADS1115 and the ADXL343. Each group stores up to `LIBELLE_UV_CAPACITY` readings, or its sibling constant: 8 by default, and you can define a larger one before the include. The value getters then return means. For the spread, `getUVAMean()`, `getUVAStd()`, `getUVASterr()` and `getUVAMedian()` read the stored readings. The same four exist for `UVB`, `ALS`, `White`, `Lux`, `IR_Short`, `IR_Mid`, `Temp`, `Roll` and `Pitch`, and `getUVCount()` and its siblings say how many readings each group holds. `setUVStats(true)` and its siblings add std and sterr columns to `getHeader()` and `getString()`. To read part of the board, pass `updateMeasurements()` a `Component` such as `Libelle::VEML6030`, or several ORed together. To log one row per reading to a file, call `beginReadings(component, n)`, `printHeader(out)`, then `logReading(out)` n times and `endReadings()`. Here `out` is any `Print`, such as an SdFat `File` or `Serial`.
+One `updateMeasurements()` can take several readings of each chip. `setUVReadings(n)` sets how many the VEML6075 takes. `setLightReadings(n)`, `setIRReadings(n)` and `setTiltReadings(n)` do the same for the VEML6030, the ADS1115 and the ADXL343. Each group stores up to `LIBELLE_UV_CAPACITY` readings, or its sibling constant: 8 by default, and you can define a larger one before the include. The value getters then return means. For the spread, `getUVAMean()`, `getUVAStd()`, `getUVASterr()` and `getUVAMedian()` read the stored readings. The same four exist for `UVB`, `ALS`, `White`, `Lux`, `IR_Short`, `IR_Mid`, `Temp`, `Roll` and `Pitch`, and `getUVCount()` and its siblings say how many readings each group holds. `setUVStats(true)` and its siblings add std and sterr columns to `printDataHeader()` and `printDataRow()`. To read part of the board, pass `updateMeasurements()` a `Component` such as `Libelle::VEML6030`, or several ORed together. To log one row per reading to a file, call `beginReadings(component, n)`, `printHeader(out)`, then `logReading(out)` n times and `endReadings()`. Here `out` is any `Print`, such as an SdFat `File` or `Serial`.
 
-Faults are there if you want them. `faulted(chip)` takes 0 for the VEML6075, 1 for the VEML6030, 2 for the ADS1115 and 3 for the ADXL343. `anyFault()`, `reportChip()` and `reportKind()` summarise the last reading. `printReport(Serial)` prints the report as text, and `reportNote()` gives it as one word, such as `VEML6075NotAnswering`, for a logger's note column. The bridge latches the faults of its three chips. On hardware v1 the library judges the accelerometer itself. `begin()` refuses a device that is not Schema 1, is not a Libelle, or runs firmware older than patch `LIBELLE_FW_MIN_PATCH`. `beginFailure()` tells you which: `NoACK`, `NotSchema1`, `WrongName`, `OldFirmware` or `NoAccel`. `printStatus(out)` prints one status line for a logger's status file (name, serial, hardware version, firmware patch and build commit from Page 0, this library's `LIBELLE_LIBRARY_VERSION` and `LIBELLE_LIBRARY_COMMIT`, the last report as code and note, Pages 0 to 2 in hex), for the logger to write with its timestamp whenever `reportKind()` is not zero. The two commits come from the NW-Build wrapper and are blank in an IDE build. Pages renumbered 2026-09-23 (spec 4c3b18d): calibration is Page 1 at 0x20, data Page 2 at 0x40. This version needs the [NW_Core](https://github.com/NorthernWidget/NW_Core) library and Libelle firmware patch 1 or later. Firmware before Schema 1 will not pass `begin()`.
+Faults are there if you want them. `faulted(chip)` takes 0 for the VEML6075, 1 for the VEML6030, 2 for the ADS1115 and 3 for the ADXL343. `anyFault()`, `reportChip()` and `reportKind()` summarise the last reading. `printReport(Serial)` prints the report as text, and `printNote(out)` prints it as one word, such as `VEML6075NotAnswering`, for a logger's note column. The bridge latches the faults of its three chips. On hardware v1 the library judges the accelerometer itself. `begin()` refuses a device that is not Schema 1, is not a Libelle, or runs firmware older than patch `LIBELLE_FW_MIN_PATCH`. `printNote(out, true)` tells you which: `NotAnswering`, `NotSchema1`, `WrongName`, `OldFirmware` or `NoAccel`. `printStatus(out)` prints one status line for a logger's status file (name, serial, hardware version, firmware patch and build commit from Page 0, this library's `LIBELLE_LIBRARY_VERSION` and `LIBELLE_LIBRARY_COMMIT`, the last report as code and note, Pages 0 to 2 in hex), for the logger to write with its timestamp whenever `reportKind()` is not zero. The two commits come from the NW-Build wrapper and are blank in an IDE build. Pages renumbered 2026-09-23 (spec 4c3b18d): calibration is Page 1 at 0x20, data Page 2 at 0x40. This version needs the [NW_Core](https://github.com/NorthernWidget/NW_Core) library and Libelle firmware patch 1 or later. Firmware before Schema 1 will not pass `begin()`.
 
 ### IR channel units and calibration
 
