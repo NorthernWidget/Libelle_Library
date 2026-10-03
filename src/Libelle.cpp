@@ -366,9 +366,8 @@ size_t Libelle::printColumn(Print& out, const char* name, const char* unit, bool
   return n;
 }
 
-// The summary interface: the columns a logger writes, streamed. getHeader() and
-// getString() are the same column set collected into a String, which keeps one
-// definition of it. See LIBRARY-DESIGN.md section 14.
+// The summary interface: the columns a logger writes, streamed straight into the
+// file. No row is composed in RAM; see LIBRARY-DESIGN.md section 14.
 size_t Libelle::printDataHeader(Print& out)
 {
   bool st = _tiltCfg.columns();
@@ -475,22 +474,6 @@ size_t Libelle::printDataRow(Print& out)
   return n;
 }
 
-String Libelle::getHeader()
-{
-  String h;
-  NW_StringPrint p(h);
-  printDataHeader(p);
-  return h;
-}
-
-String Libelle::getString()
-{
-  updateMeasurements(ALL);
-  String s;
-  NW_StringPrint p(s);
-  printDataRow(p);
-  return s;
-}
 
 // The reading interface: one reading per logReading(), printed as it is taken.
 void Libelle::beginReadings(uint8_t component, uint16_t n)
@@ -584,10 +567,10 @@ NW_Report Libelle::report()
   return _dev.report();
 }
 
-String Libelle::beginFailure()
+size_t Libelle::printBeginFailure(Print& out)
 {
-  if(_bridgeOk && !_accelOk) return "NoAccel"; // the bridge passed; the accelerometer did not acknowledge
-  return _dev.beginFailure();
+  if(_bridgeOk && !_accelOk) return out.print(F("NoAccel")); // the bridge passed; the accelerometer did not acknowledge
+  return _dev.printBeginFailure(out);
 }
 
 // The chip names are Libelle's own (the spec's chip table); NW_Report prints the rest.
@@ -606,12 +589,6 @@ size_t Libelle::printStatus(Print& out, bool boot)
 bool    Libelle::reportIsFault()   { return report().isFault(); } // the accelerometer's own fault counts too
 uint8_t Libelle::bootReportKind()  { return _dev.bootReport().kind(); }
 void    Libelle::clearBootReport() { _dev.clearBootReport(); }
-
-String Libelle::reportNote()
-{
-  // One word for a data-table note: the chip, then the kind ("VEML6075NotAnswering").
-  return report().note(chips, 4);
-}
 
 void Libelle::PrintAllRegs()
 {
@@ -652,5 +629,9 @@ bool Libelle::acquire()
 
 size_t Libelle::printNote(Print& out, bool beginFailed)
 {
-  return out.print(beginFailed ? beginFailure() : reportNote());
+  // One word for a data-table note: the chip, then the kind
+  // ("VEML6075NotAnswering"), or which gate begin() refused at. Streamed, so no
+  // String is built for it.
+  if(beginFailed) return printBeginFailure(out);
+  return report().printNote(out, chips, 4);
 }

@@ -1,5 +1,5 @@
 // Output-regression test for Libelle_Library: compiles src/Libelle.cpp against
-// the NW_Core stubs and prints getHeader()/getString()/getters for fixed
+// the NW_Core stubs and prints printDataHeader()/printDataRow()/getters for fixed
 // register images. Two chips share the bus: the pyranometer bridge (Schema 1
 // register map) and the ADXL343 accelerometer, which the library reads
 // directly (hardware v1). run.sh diffs the result against baseline.txt.
@@ -46,10 +46,45 @@ static void loadImage(int32_t uva, int32_t uvb, uint16_t als, uint16_t white, ui
 }
 static void loadStandard() { loadImage(12345, 678, 4000, 3000, 8, 20000, 10000, 13200); }
 
+// The String functions are gone (section 15 family B). These helpers hold this
+// harness's output identical by doing exactly what they did: a row that acquires
+// first, as getString() did, and a header that does not. Each refuses to hide a
+// truncation, which would otherwise print a short line and pass.
+static const char* head(Libelle& s) {
+  static char b[1024];
+  NW_BufferPrint p(b, sizeof b);
+  s.printDataHeader(p);
+  if (p.truncated()) printf("  TRUNCATED: head() needs a bigger buffer\n");
+  return b;
+}
+
+static const char* row(Libelle& s) {
+  s.acquire();                       // getString() acquired; printDataRow() does not
+  static char b[1024];
+  NW_BufferPrint p(b, sizeof b);
+  s.printDataRow(p);
+  if (p.truncated()) printf("  TRUNCATED: row() needs a bigger buffer\n");
+  return b;
+}
+
+static const char* note(Libelle& s, bool beginFailed = false) {
+  // Two buffers in rotation: one printf takes both a row and a note, and a
+  // single static would have the second overwrite the first before either is
+  // printed.
+  static char buffers[2][64];
+  static uint8_t which = 0;
+  char* b = buffers[which];
+  which = (uint8_t)(1 - which);
+  NW_BufferPrint p(b, sizeof buffers[0]);
+  s.printNote(p, beginFailed);
+  if (p.truncated()) printf("  TRUNCATED: note() needs a bigger buffer\n");
+  return b;
+}
+
 static void report(const char* name, Libelle& s) {
   printf("[%s]\n", name);
-  printf("header: %s\n", s.getHeader().c_str());
-  printf("string: %s\n", s.getString().c_str());
+  printf("header: %s\n", head(s));
+  printf("string: %s\n", row(s));
   printf("getters: uva=%ld uvb=%ld als=%ld white=%ld lux=%.4f irS=%.4f irM=%.4f temp=%.4f roll=%.4f pitch=%.4f\n",
          s.getUVA(), s.getUVB(), s.getALS(), s.getWhite(), s.getLux(), s.getIR_Short(), s.getIR_Mid(), s.getTemp(), s.getRoll(), s.getPitch());
 }
@@ -72,24 +107,24 @@ int main() {
 
   // 4. Nothing on the bus.
   installBus(0x4C); adxlAddress = 0x1D; setAccel(0, 0, 256); loadStandard(); Wire.present = false;
-  { Libelle s(UP); bool ok = s.begin(); printf("begin with no sensor: %d failure=%s\n", ok, s.beginFailure().c_str()); report("absent", s); }
+  { Libelle s(UP); bool ok = s.begin(); printf("begin with no sensor: %d failure=%s\n", ok, note(s, true)); report("absent", s); }
   Wire.present = true;
 
   // 5. begin() gates: wrong name, wrong schema, firmware too old, the versions it reports,
   //    an explicit address, and a bridge without its accelerometer.
   loadStandard(); Wire.image[0x01] = 'X';
-  { Libelle s; bool ok = s.begin(); printf("[wrong name] begin=%d failure=%s\n", ok, s.beginFailure().c_str()); }
+  { Libelle s; bool ok = s.begin(); printf("[wrong name] begin=%d failure=%s\n", ok, note(s, true)); }
   loadImage(12345, 678, 4000, 3000, 8, 20000, 10000, 13200, 1, 0x00);
-  { Libelle s; bool ok = s.begin(); printf("[schema 0x00] begin=%d failure=%s\n", ok, s.beginFailure().c_str()); }
+  { Libelle s; bool ok = s.begin(); printf("[schema 0x00] begin=%d failure=%s\n", ok, note(s, true)); }
   loadImage(12345, 678, 4000, 3000, 8, 20000, 10000, 13200, 0);
-  { Libelle s; bool ok = s.begin(); printf("[fw patch 0 < min %d] begin=%d fw=%u failure=%s\n", LIBELLE_FW_MIN_PATCH, ok, s.getFirmwareVersion(), s.beginFailure().c_str()); }
+  { Libelle s; bool ok = s.begin(); printf("[fw patch 0 < min %d] begin=%d fw=%u failure=%s\n", LIBELLE_FW_MIN_PATCH, ok, s.getFirmwareVersion(), note(s, true)); }
   loadStandard();
-  { Libelle s; bool ok = s.begin(); printf("[versions] begin=%d hw=%u.%u fw=%u failure=%s\n", ok, s.getHardwareMajor(), s.getHardwareMinor(), s.getFirmwareVersion(), s.beginFailure().c_str()); }
-  { Libelle s(DOWN); bool ok = s.begin(0x4C); printf("[DOWN unit at an explicit 0x4C] begin=%d failure=%s\n", ok, s.beginFailure().c_str()); }
+  { Libelle s; bool ok = s.begin(); printf("[versions] begin=%d hw=%u.%u fw=%u failure=%s\n", ok, s.getHardwareMajor(), s.getHardwareMinor(), s.getFirmwareVersion(), note(s, true)); }
+  { Libelle s(DOWN); bool ok = s.begin(0x4C); printf("[DOWN unit at an explicit 0x4C] begin=%d failure=%s\n", ok, note(s, true)); }
   adxlPresent = false;
-  { Libelle s; bool ok = s.begin(); printf("[no accelerometer] begin=%d failure=%s\n", ok, s.beginFailure().c_str());
-    String row = s.getString();   // evaluated before the fault getters: printf argument order is unspecified
-    printf("[no accelerometer] string: %s faulted(3)=%d any=%d note='%s'\n", row.c_str(), s.faulted(3), s.anyFault(), s.reportNote().c_str()); }
+  { Libelle s; bool ok = s.begin(); printf("[no accelerometer] begin=%d failure=%s\n", ok, note(s, true));
+    const char* line = row(s);    // evaluated before the fault getters: printf argument order is unspecified
+    printf("[no accelerometer] string: %s faulted(3)=%d any=%d note='%s'\n", line, s.faulted(3), s.anyFault(), note(s)); }
   adxlPresent = true;
 
   // 6. Faults: the VEML6075 does not acknowledge (status bit 1, pan-fault, latched 0x01); the
@@ -100,22 +135,22 @@ int main() {
     onReading = [](TwoWire& w) { w.image[0x40] = 0x83; w.image[0x47] = 0x01; };
     bool ok = s.updateMeasurements(); BufferPrint bp(pb, sizeof pb); s.printReport(bp);
     printf("[VEML6075 no ACK] update=%d faulted(0)=%d faulted(1)=%d faulted(2)=%d any=%d chip=%u kind=%u text='%s' note='%s'\n",
-           ok, s.faulted(0), s.faulted(1), s.faulted(2), s.anyFault(), s.reportChip(), s.reportKind(), pb, s.reportNote().c_str());
-    printf("[VEML6075 no ACK] string: %s\n", s.getString().c_str());
+           ok, s.faulted(0), s.faulted(1), s.faulted(2), s.anyFault(), s.reportChip(), s.reportKind(), pb, note(s));
+    printf("[VEML6075 no ACK] string: %s\n", row(s));
     onReading = [](TwoWire& w) { w.image[0x40] = 0x89; w.image[0x47] = 0x42; };   // chip 2, kind 2
-    String row = s.getString();   // evaluated before the note: printf argument order is unspecified
-    printf("[ADS1115 timeout] string: %s note='%s'\n", row.c_str(), s.reportNote().c_str());
+    const char* line = row(s);    // evaluated before the note: printf argument order is unspecified
+    printf("[ADS1115 timeout] string: %s note='%s'\n", line, note(s));
     onReading = [](TwoWire& w) { w.image[0x40] = 0x01; w.image[0x47] = 0xE6; };
     ok = s.updateMeasurements(); BufferPrint bp2(pb, sizeof pb); s.printReport(bp2);
-    printf("[unit reset] update=%d any=%d chip=%u kind=%u text='%s' note='%s'\n", ok, s.anyFault(), s.reportChip(), s.reportKind(), pb, s.reportNote().c_str());
+    printf("[unit reset] update=%d any=%d chip=%u kind=%u text='%s' note='%s'\n", ok, s.anyFault(), s.reportChip(), s.reportKind(), pb, note(s));
     onReading = nullptr; setAccel(0, 0, 0);
     ok = s.updateMeasurements(); BufferPrint bp3(pb, sizeof pb); s.printReport(bp3);
-    printf("[accelerometer flat] update=%d faulted(3)=%d any=%d chip=%u kind=%u text='%s' note='%s' roll=%.2f tiltCount=%u\n", ok, s.faulted(3), s.anyFault(), s.reportChip(), s.reportKind(), pb, s.reportNote().c_str(), s.getRoll(), s.getTiltCount());
+    printf("[accelerometer flat] update=%d faulted(3)=%d any=%d chip=%u kind=%u text='%s' note='%s' roll=%.2f tiltCount=%u\n", ok, s.faulted(3), s.anyFault(), s.reportChip(), s.reportKind(), pb, note(s), s.getRoll(), s.getTiltCount());
     setAccel(0, 0, 256); }
 
   // 7. N readings with statistics: ALS steps through five values (lux follows), UVA through
   //    three, the thermistor through two; the batch word reaches the bridge; the
-  //    accelerometer takes four; getString() grows its columns.
+  //    accelerometer takes four; the row grows its columns.
   loadStandard();
   { Libelle s; s.begin(); int k = 0;
     onReading = [&](TwoWire& w) { k++;
@@ -131,8 +166,8 @@ int main() {
     printf("[N=5,3,2,4] als mean=%.4f std=%.4f sterr=%.4f median=%.4f | lux mean=%.4f std=%.4f | uva mean=%.4f std=%.4f median=%.4f | temp mean=%.4f std=%.4f | roll mean=%.4f std=%.4f\n",
            s.getALSMean(), s.getALSStd(), s.getALSSterr(), s.getALSMedian(), s.getLuxMean(), s.getLuxStd(),
            s.getUVAMean(), s.getUVAStd(), s.getUVAMedian(), s.getTempMean(), s.getTempStd(), s.getRollMean(), s.getRollStd());
-    printf("[N=5,3,2,4] header: %s\n", s.getHeader().c_str());
-    printf("[N=5,3,2,4] string: %s\n", s.getString().c_str());
+    printf("[N=5,3,2,4] header: %s\n", head(s));
+    printf("[N=5,3,2,4] string: %s\n", row(s));
     ok = s.updateMeasurements(Libelle::VEML6030);
     printf("[VEML6030 only] update=%d lightCount=%u uvCount=%u uva=%ld lux=%.4f\n", ok, s.getLightCount(), s.getUVCount(), s.getUVA(), s.getLux());
     onReading = nullptr; }
@@ -160,12 +195,12 @@ int main() {
   { Libelle s; s.begin(); int k = 0;
     onReading = [&](TwoWire& w) { k++; w.image[0x40] = 0x85; w.image[0x47] = 0x21; };   // chip 1, kind 1
     s.setLightReadings(8); bool ok = s.updateMeasurements(Libelle::VEML6030);
-    printf("[dead VEML6030] N=8: update=%d readings taken=%d lightCount=%u lux=%.2f note='%s'\n", ok, k, s.getLightCount(), s.getLux(), s.reportNote().c_str());
+    printf("[dead VEML6030] N=8: update=%d readings taken=%d lightCount=%u lux=%.2f note='%s'\n", ok, k, s.getLightCount(), s.getLux(), note(s));
     onReading = nullptr; }
 
-  // 10. Cost of one getString() with one reading of everything: bridge transactions plus three accelerometer axes.
+  // 10. Cost of one row with one reading of everything: bridge transactions plus three accelerometer axes.
   loadStandard();
-  { Libelle s; s.begin(); unsigned t0 = Wire.transactions; s.getString(); printf("[cost] requestFrom calls for one getString(): %u\n", Wire.transactions - t0); }
+  { Libelle s; s.begin(); unsigned t0 = Wire.transactions; row(s); printf("[cost] requestFrom calls for one row: %u\n", Wire.transactions - t0); }
 
   // 11. The status line for a logger's status file.
   loadStandard();

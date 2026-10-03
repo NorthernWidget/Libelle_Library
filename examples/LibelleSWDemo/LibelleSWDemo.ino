@@ -7,13 +7,17 @@ void setup() {
 	Serial.begin(38400);
 	if (!pyroUp.begin()) {
 		Serial.print("Libelle not found: ");
-		Serial.println(pyroUp.beginFailure());  // NotAnswering, NotSchema1, WrongName, OldFirmware, NoAccel
+		pyroUp.printNote(Serial, true); //NotAnswering, NotSchema1, WrongName, OldFirmware, NoAccel
+		Serial.println();
 		while (1);
 	}
-	Serial.println(pyroUp.getHeader());
+	pyroUp.printDataHeader(Serial);
+	Serial.println();
 }
 
 void loop() {
-	Serial.println(pyroUp.getString());
+	pyroUp.acquire();
+	pyroUp.printDataRow(Serial);
+	Serial.println();
 	delay(1000);
 }

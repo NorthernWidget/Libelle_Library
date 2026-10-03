@@ -90,7 +90,7 @@ class Libelle : public NW_Sensor
 		 * @brief Begin communications with the Libelle bridge and its accelerometer.
 		 * @details Refuses the bridge unless Page 0 says Schema 1, the name
 		 * "Libelle", and a firmware patch of at least LIBELLE_FW_MIN_PATCH;
-		 * beginFailure() says which gate refused. Takes no reading.
+		 * printNote(out, true) says which gate refused. Takes no reading.
 		 * @param[in] ADR_: I2C address of the bridge; 0 (the default) selects
 		 * DEFAULT_ADDRESS_UP or DEFAULT_ADDRESS_DOWN by the orientation.
 		 * @return True if the bridge passed the three gates and the accelerometer acknowledged.
@@ -126,9 +126,7 @@ class Libelle : public NW_Sensor
 		/**
 		 * @brief Print the summary columns a logger writes: the means, with the
 		 * statistics columns each chip group has enabled.
-		 * @details The streaming form of getHeader(), and its definition: that
-		 * function prints through this one into a String. Pass a `File` to write
-		 * the card, `Serial` to write the monitor. Distinct from printHeader(),
+		 * @details Pass a `File` to write the card, `Serial` to write the monitor. Distinct from printHeader(),
 		 * which is the burst interface and carries no statistics.
 		 * @param out Where to print.
 		 * @return Bytes printed.
@@ -171,11 +169,6 @@ class Libelle : public NW_Sensor
 		 */
 		size_t printNote(Print& out, bool beginFailed = false) override;
 
-
-		String getHeader();
-		/** @brief Take a reading of everything (updateMeasurements()) and return the values in getHeader()'s order, LIBELLE_ERROR where a reading failed. */
-		String getString();
-
 		/**
 		 * @brief Take the configured number of readings of the selected chips
 		 * and store them for the getters and the statistics.
@@ -206,7 +199,7 @@ class Libelle : public NW_Sensor
 		uint16_t setIRReadings(uint16_t n);
 		/** @brief Set how many ADXL343 readings updateMeasurements() takes. Clamped to LIBELLE_TILT_CAPACITY. */
 		uint16_t setTiltReadings(uint16_t n);
-		/** @brief Enable or disable the UVA and UVB std and sterr columns in getString()/getHeader(). */
+		/** @brief Enable or disable the UVA and UVB std and sterr columns in printDataHeader()/printDataRow(). */
 		void setUVStats(bool enable);
 		/** @brief Enable or disable the white and lux std and sterr columns. */
 		void setLightStats(bool enable);
@@ -250,7 +243,7 @@ class Libelle : public NW_Sensor
 		size_t printHeader(Print& out);
 		/**
 		 * @brief Print the stored reading of the selected chips, each value
-		 * followed by a comma, in getString()'s order. Does not acquire: call
+		 * followed by a comma, in printDataHeader()'s order. Does not acquire: call
 		 * updateMeasurements() first, or use logReading().
 		 * @return Bytes written.
 		 */
@@ -283,8 +276,6 @@ class Libelle : public NW_Sensor
 		uint8_t reportKind();
 		/** @brief Print the report as text, e.g. "VEML6075: not answering"; "none" when there is no fault. */
 		size_t printReport(Print& out);
-		/** @brief The report as one word for a note column: "VEML6075NotAnswering", "UnitRestarted"; "UnitNone" when none. */
-		String reportNote();
 		/** @brief Print one status line for a logger's status file: name, serial, versions, the last report, Pages 0-2 in hex; no newline, not answering. */
 		size_t printStatus(Print& out, bool boot = false) override;
 		// --- NW_Sensor: the logger's view (Margay::watch) ---
@@ -292,8 +283,8 @@ class Libelle : public NW_Sensor
 		bool reportIsFault() override;
 		uint8_t bootReportKind() override;
 		void clearBootReport() override;
-		/** @brief Why the last begin() refused, as one word: "NotAnswering", "NotSchema1", "WrongName", "OldFirmware", "NoAccel"; "None" after success. */
-		String beginFailure();
+		/** @brief Print why the last begin() refused, as one word: "NotAnswering", "NotSchema1", "WrongName", "OldFirmware", "NoAccel"; "None" after success. */
+		size_t printBeginFailure(Print& out);
 		uint8_t getHardwareMajor();
 		uint8_t getHardwareMinor();
 		uint8_t getFirmwareVersion();
